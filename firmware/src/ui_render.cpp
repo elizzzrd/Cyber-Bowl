@@ -259,17 +259,13 @@ namespace UiInternal
 
         paintRow(2, "HX711 вода", value);
 
-        snprintf(value, sizeof(value), "%d / %s", readings.irRaw,
-                 readings.foodAvailable ? "Корм есть" : "Пусто");
-
-        paintRow(3, "ИК: GPIO", value);
-
         snprintf(value, sizeof(value), "%s / %d", readings.waterPresent ? "Да" : "Нет",
                  readings.tankRaw);
 
-        paintRow(4, "Бак: вода / ADC", value);
+        paintRow(3, "Бак: вода / ADC", value);
 
-        paintRow(5, "Память настроек", Config::storageReady() ? "Доступна" : "Ошибка");
+        paintRow(4, "Память настроек", Config::storageReady() ? "Доступна" : "Ошибка");
+        paintRow(5, "ИК-датчик", "Отключён");
     }
 
     void drawProcess()

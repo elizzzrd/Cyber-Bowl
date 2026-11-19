@@ -19,8 +19,8 @@ namespace
     float waterAfterFood = 0;
     float waterStartG = 0;
 
-    uint32_t hopperEmptyMs = 0;
-    bool hopperEmpty = false;
+    float lastFoodProgressG = 0;
+    uint32_t lastFoodProgressMs = 0;
 
     bool reverseSegment = false;
     uint32_t finishedSegmentSteps = 0;
@@ -71,11 +71,6 @@ namespace
 
         if (s.food.grams < -Settings::SCALE_ZERO_TOLERANCE_G) {
             fail("Проверьте ноль весов корма");
-            return false;
-        }
-
-        if (!s.foodAvailable) {
-            fail("В бункере нет корма");
             return false;
         }
 
@@ -177,23 +172,18 @@ namespace
             return;
         }
 
-        if (!s.foodAvailable)
-        {
-            if (!hopperEmpty) {
-                hopperEmpty = true;
-                hopperEmptyMs = millis();
-            }
-
-            if (millis() - hopperEmptyMs >= Settings::HOPPER_EMPTY_TIMEOUT_MS) {
-                fail("Корм закончился");
-                return;
-            }
-        }
-        else
-            hopperEmpty = false;
-
         if (elapsed >= c.feedTimeoutMs || auger.timedOut()) {
             fail("Время подачи корма истекло");
+            return;
+        }
+
+        const uint32_t now = millis();
+        if (s.food.grams - lastFoodProgressG >= Settings::FOOD_PROGRESS_MIN_G) {
+            lastFoodProgressG = s.food.grams;
+            lastFoodProgressMs = now;
+        }
+        if (now - lastFoodProgressMs >= Settings::FOOD_NO_PROGRESS_MS) {
+            fail("Корм не поступает: проверьте бункер и шнек");
             return;
         }
 
@@ -409,11 +399,12 @@ bool FeedingController::startCycle(float foodG, float waterMl)
         return true;
     }
 
-    process.foodTargetG = Sensors::readings().food.grams + foodG;
+    lastFoodProgressG = Sensors::readings().food.grams;
+    process.foodTargetG = lastFoodProgressG + foodG;
     process.startedMs = millis();
+    lastFoodProgressMs = process.startedMs;
     process.durationMs = Config::get().feedTimeoutMs;
 
-    hopperEmpty = false;
     reverseSegment = false;
     finishedSegmentSteps = 0;
 

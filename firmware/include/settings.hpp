@@ -27,7 +27,8 @@ namespace Settings
     constexpr float MAX_FOOD_PORTION_G = 200.0f;
     constexpr float MAX_WATER_PORTION_ML = 200.0f;
     constexpr float SCALE_ZERO_TOLERANCE_G = 5.0f;
-    constexpr uint32_t HOPPER_EMPTY_TIMEOUT_MS = 2000;
+    constexpr float FOOD_PROGRESS_MIN_G = 1.0f;
+    constexpr uint32_t FOOD_NO_PROGRESS_MS = 5000;
     constexpr float WATER_DELIVERY_MIN_FRACTION = 0.9f;
     constexpr uint32_t US_PER_MS = 1000;
     constexpr uint32_t MS_PER_SECOND = 1000;
@@ -90,6 +91,7 @@ namespace Settings
         
         bool stepperDirectionHigh = true;
         bool invertDisplay = false;
+        // Reserved for the existing NVS binary layout. The IR sensor is disabled.
         bool foodPresentLow = true;
         
         ScheduleSlot schedule[SCHEDULE_COUNT];

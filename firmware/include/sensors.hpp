@@ -15,9 +15,6 @@ struct ScaleReading
 struct SensorReadings {
     ScaleReading food;
     ScaleReading water;
-    bool foodAvailable = false;
-    int irRaw = 1;
-    
     int tankRaw = 0;
     bool waterPresent = false; 
 };

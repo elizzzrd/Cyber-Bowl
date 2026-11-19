@@ -15,7 +15,7 @@ namespace
 
     SensorReadings data;
     
-    // Time of the last poll of "slow" sensors (IR and water level)
+    // Time of the last poll of the analog tank sensor.
     uint32_t lastSlowPollMs = 0;
 
     // Flags: whether we have seen at least one valid sample since startup.
@@ -109,10 +109,6 @@ namespace
 
         lastSlowPollMs = now;
 
-        // IR food sensor
-        data.irRaw = digitalRead(Pins::IR_SENSOR_PIN);
-        data.foodAvailable = (data.irRaw == (Config::get().foodPresentLow ? LOW : HIGH));
-
         // Analog water level sensor
         data.tankRaw = analogRead(Pins::WATER_LEVEL_PIN);
         data.waterPresent = (data.tankRaw > Settings::WATER_LEVEL_THRESHOLD);
@@ -143,7 +139,6 @@ namespace
 
 void Sensors::begin()
 {
-    pinMode(Pins::IR_SENSOR_PIN, INPUT_PULLUP);
     pinMode(Pins::WATER_LEVEL_PIN, INPUT);
     
     analogReadResolution(12);
