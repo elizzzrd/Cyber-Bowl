@@ -1,0 +1,411 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -17,3 +17,3 @@
+ | Весы миски воды | Тензодатчик с HX711 | Измерение прироста массы воды в миске |
+-| Наличие корма | ИК-датчик KY-032 | Контроль корма в бункере |
++| Поступление корма | Тензодатчик миски корма | Контроль прибавки веса во время подачи |
+ | Наличие воды в баке | Аналоговый датчик уровня, вход ADC | Двоичный признак «вода есть/нет» |
+diff --git a/firmware/include/sensors.hpp b/firmware/include/sensors.hpp
+--- a/firmware/include/sensors.hpp
++++ b/firmware/include/sensors.hpp
+@@ -12,2 +12,3 @@
+     bool valid = false;
++    float displayGrams = 0;
+ };
+diff --git a/firmware/include/settings.hpp b/firmware/include/settings.hpp
+--- a/firmware/include/settings.hpp
++++ b/firmware/include/settings.hpp
+@@ -18,1 +18,2 @@
+-    constexpr int32_t  WATER_LEVEL_THRESHOLD      = 1650;
++    constexpr int32_t  WATER_LEVEL_THRESHOLD = 1650;
++    constexpr int32_t  ADC_MAX = 4095;
+@@ -32,1 +33,1 @@
+-    constexpr float WATER_DELIVERY_MIN_FRACTION = 0.9f;
++    constexpr uint32_t DIAGNOSTIC_PUMP_TEST_MS = 5000;
+@@ -80,1 +81,1 @@
+-        float pumpMsPerMl         = 100.0f;
++        float pumpMsPerMl         = 880.0f;
+@@ -83,1 +84,1 @@
+-        uint32_t waterTimeoutMs   = 30000;
++        uint32_t waterTimeoutMs   = 60000;
+@@ -99,2 +100,3 @@
+         uint32_t lastRunDay[SCHEDULE_COUNT] = {};
++        int32_t waterLevelThreshold = WATER_LEVEL_THRESHOLD;
+     };
+diff --git a/firmware/include/ui_internal.hpp b/firmware/include/ui_internal.hpp
+--- a/firmware/include/ui_internal.hpp
++++ b/firmware/include/ui_internal.hpp
+@@ -77,1 +77,2 @@
+         PUMP_FACTOR,
++        TANK_THRESHOLD,
+@@ -231,2 +232,4 @@
+     const char* footerText();
++    void drawHomeDisplayFrame();
++    void updateHomeDisplay();
+     void drawChrome();
+diff --git a/firmware/src/config_store.cpp b/firmware/src/config_store.cpp
+--- a/firmware/src/config_store.cpp
++++ b/firmware/src/config_store.cpp
+@@ -4,1 +4,4 @@
+ #include <type_traits>
++#include <array>
++#include <cstddef>
++#include <cstring>
+@@ -10,3 +13,4 @@
+     constexpr uint32_t CONFIG_MAGIC = 0x4342574C;
+-    constexpr uint32_t CURRENT_FORMAT_VERSION = 3;
++    constexpr uint32_t CURRENT_FORMAT_VERSION = 4;
++    constexpr uint32_t PREVIOUS_FORMAT_VERSION = 3;
+     constexpr uint32_t LEGACY_FORMAT_VERSION = 1;
+@@ -110,1 +114,24 @@
++    bool loadPreviousSettings()
++    {
++        static_assert(std::is_standard_layout<Settings::Data>::value,
++                      "Settings must have a stable layout for migration");
++        constexpr size_t previousSize = offsetof(Settings::Data, waterLevelThreshold);
++        // Version 3 ends at lastRunDay. The new ADC threshold keeps its default.
++        static_assert(previousSize == offsetof(Settings::Data, lastRunDay) +
++                                      sizeof(Settings::Data::lastRunDay));
++        using PreviousBytes = std::array<uint8_t, previousSize>;
++        StoredRecord<PreviousBytes> record{};
++        if (!readStoredRecord(record, PREVIOUS_FORMAT_VERSION))
++            return false;
++
++        auto migrated = Settings::defaults();
++        auto* destination = reinterpret_cast<uint8_t*>(&migrated);
++        std::memcpy(destination, record.data.data(), previousSize);
++        if (!Settings::valid(migrated))
++            return false;
++
++        currentSettings = migrated;
++        return true;
++    }
++
+     bool loadLegacySettings()
+@@ -150,4 +177,4 @@
+-    // Try the current format first. Import v1 into RAM if needed.
++    // Import older formats into RAM if needed.
+     // The next successful commit writes the current format.
+-    settingsLoaded = loadCurrentSettings() || loadLegacySettings();
++    settingsLoaded = loadCurrentSettings() || loadPreviousSettings() || loadLegacySettings();
+     return true;
+diff --git a/firmware/src/feeding_controller.cpp b/firmware/src/feeding_controller.cpp
+--- a/firmware/src/feeding_controller.cpp
++++ b/firmware/src/feeding_controller.cpp
+@@ -19,2 +19,1 @@
+     float waterAfterFood = 0;
+-    float waterStartG = 0;
+@@ -96,15 +95,5 @@
+     {
+-        const auto& s = Sensors::readings();
+-
+-        if (!s.water.valid) {
+-            fail("Откалибруйте весы воды");
+-            return false;
+-        }
+-
+-        if (s.water.grams < -Settings::SCALE_ZERO_TOLERANCE_G) {
+-            fail("Проверьте ноль весов воды");
+-            return false;
+-        }
+-
+-        if (std::max(0.0f, s.water.grams) + amount > Config::get().waterBowlMaxG) {
++        const auto& water = Sensors::readings().water;
++        const float waterInBowl = water.valid ? std::max(0.0f, water.grams) : 0.0f;
++        if (waterInBowl + amount > Config::get().waterBowlMaxG) {
+             fail("Превышен лимит миски воды");
+@@ -123,4 +112,2 @@
+     {
+-        waterStartG = Sensors::readings().water.grams;
+-
+         process.requestedWaterMl = amount;
+@@ -185,3 +172,3 @@
+         if (now - lastFoodProgressMs >= Settings::FOOD_NO_PROGRESS_MS) {
+-            fail("Корм не поступает: проверьте бункер и шнек");
++            fail("Нет прибавки веса: бункер пуст или шнек заел");
+             return;
+@@ -203,9 +190,4 @@
+ 
+-    void updateWatering(const Settings::Data& c, const SensorReadings& s, uint32_t elapsed)
++    void updateWatering(uint32_t elapsed)
+     {
+-        if (!s.water.valid) {
+-            fail("Потеряны показания весов воды");
+-            return;
+-        }
+-
+         if (!checkTank())
+@@ -213,3 +195,4 @@
+ 
+-        if (s.water.grams >= c.waterBowlMaxG) {
++        const auto& water = Sensors::readings().water;
++        if (water.valid && water.grams >= Config::get().waterBowlMaxG) {
+             finish("Миска воды заполнена");
+@@ -218,15 +201,4 @@
+ 
+-        if (s.water.grams - waterStartG >= process.requestedWaterMl) {
+-            finish("Вода выдана");
+-            return;
+-        }
+-
+-        // Time is a safety limit. Insufficient measured water is reported as a fault.
+-        if (elapsed >= process.durationMs || elapsed >= c.waterTimeoutMs) {
+-            const float delivered = s.water.grams - waterStartG;
+-            if (delivered >= process.requestedWaterMl * Settings::WATER_DELIVERY_MIN_FRACTION)
+-                finish("Вода выдана");
+-            else
+-                fail("Мало воды: проверьте насос");
+-        }
++        if (elapsed >= process.durationMs)
++            finish("Подача воды по времени завершена");
+     }
+@@ -498,3 +470,3 @@
+     case MachineState::WATERING:
+-        updateWatering(config, readings, elapsed);
++        updateWatering(elapsed);
+         break;
+diff --git a/firmware/src/sensors.cpp b/firmware/src/sensors.cpp
+--- a/firmware/src/sensors.cpp
++++ b/firmware/src/sensors.cpp
+@@ -24,2 +24,7 @@
+ 
++    // Filter only the weight shown in the UI.
++    constexpr float DISPLAY_SAMPLE_WEIGHT = 0.25f;
++    float foodDisplayRaw = 0;
++    float waterDisplayRaw = 0;
++
+     CaptureState captureStatus = CaptureState::IDLE;
+@@ -77,3 +82,4 @@
+ 
+-    void recalculateScale(ScaleId id, ScaleReading& value, const Settings::ScaleCalibration& c)
++    void recalculateScale(ScaleId id, ScaleReading& value, float displayRaw,
++                          const Settings::ScaleCalibration& c)
+     {
+@@ -81,2 +87,3 @@
+         value.grams = static_cast<float>(static_cast<int64_t>(value.raw) - c.offset) / factor;
++        value.displayGrams = (displayRaw - c.offset) / factor;
+         value.valid = value.connected && c.calibrated && c.tared && std::isfinite(value.grams);
+@@ -84,3 +91,4 @@
+ 
+-    void pollScale(HX711& hx, ScaleReading& value, bool& everSampled, ScaleId id, uint32_t now)
++    void pollScale(HX711& hx, ScaleReading& value, float& displayRaw, bool& everSampled,
++                   ScaleId id, uint32_t now)
+     {
+@@ -89,2 +97,6 @@
+             if (isRawValid(raw)) {
++                if (isSensorConnected(value, now, everSampled))
++                    displayRaw += DISPLAY_SAMPLE_WEIGHT * (raw - displayRaw);
++                else
++                    displayRaw = raw;
+                 value.raw = raw;
+@@ -101,3 +113,3 @@
+         const auto& c = (id == ScaleId::FOOD) ? Config::get().foodScale : Config::get().waterScale;
+-        recalculateScale(id, value, c);
++        recalculateScale(id, value, displayRaw, c);
+     }
+@@ -113,3 +125,3 @@
+         data.tankRaw = analogRead(Pins::WATER_LEVEL_PIN);
+-        data.waterPresent = (data.tankRaw > Settings::WATER_LEVEL_THRESHOLD);
++        data.waterPresent = (data.tankRaw > Config::get().waterLevelThreshold);
+ 
+@@ -158,2 +170,2 @@
+-    pollScale(food, data.food, foodEverSampled, ScaleId::FOOD, now);
+-    pollScale(water, data.water, waterEverSampled, ScaleId::WATER, now);
++    pollScale(food, data.food, foodDisplayRaw, foodEverSampled, ScaleId::FOOD, now);
++    pollScale(water, data.water, waterDisplayRaw, waterEverSampled, ScaleId::WATER, now);
+@@ -195,3 +207,3 @@
+-    recalculateScale(ScaleId::FOOD, data.food, c.foodScale);
+-    recalculateScale(ScaleId::WATER, data.water, c.waterScale);
++    recalculateScale(ScaleId::FOOD, data.food, foodDisplayRaw, c.foodScale);
++    recalculateScale(ScaleId::WATER, data.water, waterDisplayRaw, c.waterScale);
+ }
+diff --git a/firmware/src/settings.cpp b/firmware/src/settings.cpp
+--- a/firmware/src/settings.cpp
++++ b/firmware/src/settings.cpp
+@@ -42,2 +42,3 @@
+                d.reverseSteps < d.forwardSteps                     &&
++               d.waterLevelThreshold >= 0  && d.waterLevelThreshold < Settings::ADC_MAX &&
+                d.brightnessPercent >= 10   && d.brightnessPercent <= 100;
+diff --git a/firmware/src/ui.cpp b/firmware/src/ui.cpp
+--- a/firmware/src/ui.cpp
++++ b/firmware/src/ui.cpp
+@@ -195,7 +195,14 @@
+ 
++#ifdef CONSOLE_ONLY
++    namespace
++    {
++        constexpr uint32_t HOME_REFRESH_MS = 1000;
++        bool homeDisplayReady = false;
++        uint32_t lastHomeDrawMs = 0;
++    }
++#endif
++
+     bool begin()
+     {
+-#ifdef CONSOLE_ONLY
+-        return true;
+-#else
++#ifndef CONSOLE_ONLY
+         back.begin();
+@@ -204,2 +211,3 @@
+         ok.begin();
++#endif
+         SPI.begin(Pins::TFT_SCK_PIN, -1, Pins::TFT_MOSI_PIN, Pins::TFT_CS_PIN);
+@@ -207,3 +215,2 @@
+         tft.setRotation(1);
+-        state.displayReady = canvas.getBuffer() != nullptr;
+         pinMode(Pins::TFT_BL_PIN, OUTPUT);
+@@ -215,10 +222,27 @@
+ #endif
+-        applyDisplaySettings();
+-        return state.displayReady;
++        const bool panelReady = canvas.getBuffer() != nullptr;
++#ifdef CONSOLE_ONLY
++        homeDisplayReady = panelReady;
++        lastHomeDrawMs = millis();
++        if (homeDisplayReady)
++        {
++            drawHomeDisplayFrame();
++            updateHomeDisplay();
++        }
++#else
++        state.displayReady = panelReady;
+ #endif
++        applyDisplaySettings();
++        return panelReady;
+     }
++
+     void applyDisplaySettings()
+     {
++#ifdef CONSOLE_ONLY
++        if (!homeDisplayReady)
++            return;
++#else
+         if (!state.displayReady)
+             return;
++#endif
+         const auto& settings = Config::get();
+@@ -316,2 +340,26 @@
+             break;
++        case Page::DIAGNOSTICS:
++            if (back.pressed())
++                openPage(Page::MAIN);
++            else
++            {
++                if (up.pressed() || down.pressed())
++                    state.selection ^= 1;
++                if (ok.pressed())
++                {
++                    if (state.selection == 0)
++                    {
++                        Row row;
++                        snprintf(row.label, sizeof(row.label), "Порог пустого бака");
++                        row.field = Field::TANK_THRESHOLD;
++                        startEdit(row);
++                    }
++                    else
++                    {
++                        FeedingController::startPumpTest(Settings::DIAGNOSTIC_PUMP_TEST_MS);
++                        startProcess(Page::DIAGNOSTICS);
++                    }
++                }
++            }
++            break;
+         case Page::CAMERA:
+@@ -341,2 +389,10 @@
+         }
++#ifdef CONSOLE_ONLY
++        const uint32_t now = millis();
++        if (homeDisplayReady && now - lastHomeDrawMs >= HOME_REFRESH_MS)
++        {
++            lastHomeDrawMs = now;
++            updateHomeDisplay();
++        }
++#endif
+         const bool pageChanged = state.currentPage != state.renderedPage;
+diff --git a/firmware/src/ui_edit.cpp b/firmware/src/ui_edit.cpp
+--- a/firmware/src/ui_edit.cpp
++++ b/firmware/src/ui_edit.cpp
+@@ -59,2 +59,6 @@
+ 
++        case Field::TANK_THRESHOLD:
++            setEditRange(settings.waterLevelThreshold, 0, Settings::ADC_MAX - 1, 10);
++            break;
++
+         case Field::FOOD_LIMIT:     setEditRange(settings.foodBowlMaxG, 10, 2000, 10);
+@@ -142,2 +146,6 @@
+ 
++        case Field::TANK_THRESHOLD:
++            settings.waterLevelThreshold = static_cast<int32_t>(state.editValue);
++            break;
++
+         case Field::FOOD_LIMIT:     settings.foodBowlMaxG = state.editValue;
+diff --git a/firmware/src/ui_menu.cpp b/firmware/src/ui_menu.cpp
+--- a/firmware/src/ui_menu.cpp
++++ b/firmware/src/ui_menu.cpp
+@@ -151,3 +151,3 @@
+         if (value.valid)
+-            snprintf(text, sizeof(text), "%.1f г", value.grams);
++            snprintf(text, sizeof(text), "%.0f г", value.displayGrams);
+         else
+diff --git a/firmware/src/ui_render.cpp b/firmware/src/ui_render.cpp
+--- a/firmware/src/ui_render.cpp
++++ b/firmware/src/ui_render.cpp
+@@ -84,2 +84,2 @@
+         if (state.currentPage == Page::DIAGNOSTICS)
+-            { return "BACK: меню"; }
++            { return "UP/DN:выбор  OK:вход  BACK:назад"; }
+@@ -232,3 +232,3 @@
+         if (readings.food.valid)
+-            snprintf(right, sizeof(right), "%.1f г", readings.food.grams);
++            snprintf(right, sizeof(right), "%.0f г", readings.food.displayGrams);
+         else
+@@ -240,3 +240,3 @@
+         if (readings.water.valid)
+-            snprintf(right, sizeof(right), "%.1f г", readings.water.grams);
++            snprintf(right, sizeof(right), "%.0f г", readings.water.displayGrams);
+         else
+@@ -261,1 +261,3 @@
++        paintRow(1, "HX711 корм", value);
++
+         snprintf(value, sizeof(value), "%s %ld", readings.water.connected ? "OK" : "Нет",
+@@ -270,4 +272,7 @@
+ 
+-        paintRow(4, "Память настроек", Config::storageReady() ? "Доступна" : "Ошибка");
+-        paintRow(5, "ИК-датчик", "Отключён");
++        snprintf(value, sizeof(value), "%ld ADC", static_cast<long>(Config::get().waterLevelThreshold));
++        paintRow(4, "Порог пустого бака", value, state.selection == 0);
++        snprintf(value, sizeof(value), "%lu с",
++                 static_cast<unsigned long>(Settings::DIAGNOSTIC_PUMP_TEST_MS / Settings::MS_PER_SECOND));
++        paintRow(5, "Тест насоса", value, state.selection == 1);
+     }
+@@ -302,3 +307,3 @@
+         {
+-            snprintf(text, sizeof(text), "%.1f / %.1f г", readings.food.grams,
++            snprintf(text, sizeof(text), "%.0f / %.0f г", readings.food.displayGrams,
+                      processInfo.foodTargetG);
+@@ -313,5 +318,4 @@
+             snprintf(text, sizeof(text), "%.0f мл", processInfo.requestedWaterMl);
+             paintRow(2, "Порция воды", text);
+-            snprintf(text, sizeof(text), "%.1f г", readings.water.grams);
+-            paintRow(3, "Вес миски", text);
++            paintRow(3, "Дозирование", "По времени");
+         }
+@@ -463,2 +467,16 @@
+ 
++    void drawHomeDisplayFrame()
++    {
++        tft.fillScreen(BACKGROUND);
++        tft.fillRect(0, 0, 320, 28, PANEL);
++        UiFont::draw(tft, 10, 5, "КИБЕР-МИСКА", TEXT, 1, 298);
++    }
++
++    void updateHomeDisplay()
++    {
++        state.displayReady = true;
++        drawHome();
++        state.displayReady = false;
++    }
++
+     void drawPage()

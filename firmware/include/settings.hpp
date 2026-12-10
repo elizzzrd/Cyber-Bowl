@@ -15,7 +15,8 @@ namespace Settings
     constexpr float    DEFAULT_FOOD_SCALE_FACTOR  = 194.0f;
     constexpr float    DEFAULT_WATER_SCALE_FACTOR = 178.0f;
 
-    constexpr int32_t  WATER_LEVEL_THRESHOLD      = 1650;
+    constexpr int32_t  WATER_LEVEL_THRESHOLD = 1650;
+    constexpr int32_t  ADC_MAX = 4095;
 
     constexpr int32_t  HX711_RAW_MAX              = 0x7FFFFF;
     constexpr int32_t  HX711_RAW_MIN              = -0x800000;
@@ -29,11 +30,11 @@ namespace Settings
     constexpr float SCALE_ZERO_TOLERANCE_G = 5.0f;
     constexpr float FOOD_PROGRESS_MIN_G = 1.0f;
     constexpr uint32_t FOOD_NO_PROGRESS_MS = 5000;
-    constexpr float WATER_DELIVERY_MIN_FRACTION = 0.9f;
+    constexpr uint32_t DIAGNOSTIC_PUMP_TEST_MS = 5000;
     constexpr uint32_t US_PER_MS = 1000;
     constexpr uint32_t MS_PER_SECOND = 1000;
     constexpr uint32_t STEPPER_HALVES_PER_PULSE = 2;
-    constexpr uint32_t AUGER_TEST_STEPS = 3 * 200;
+    constexpr uint32_t AUGER_TEST_STEPS = 10 * 200;
     constexpr uint32_t AUGER_TEST_PERIOD_US[] = {4000, 2500, 1667, 1250};
     constexpr uint32_t AUGER_TEST_RAMP_STEPS = 50;
     constexpr uint32_t AUGER_TEST_TICK_US = 50;
@@ -77,10 +78,10 @@ namespace Settings
         float waterPortionMl      = 50.0f;
         float foodBowlMaxG        = 100.0f;
         float waterBowlMaxG       = 200.0f;
-        float pumpMsPerMl         = 100.0f;
+        float pumpMsPerMl         = 880.0f;
         
         uint32_t feedTimeoutMs    = 30000;
-        uint32_t waterTimeoutMs   = 30000;
+        uint32_t waterTimeoutMs   = 60000;
         uint32_t stepHalfPeriodUs = 1000;
         
         uint32_t jogSteps         = 100;
@@ -97,6 +98,7 @@ namespace Settings
         ScheduleSlot schedule[SCHEDULE_COUNT];
         OneShot oneShot;
         uint32_t lastRunDay[SCHEDULE_COUNT] = {};
+        int32_t waterLevelThreshold = WATER_LEVEL_THRESHOLD;
     };
 
     Data defaults();

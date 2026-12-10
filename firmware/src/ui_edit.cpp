@@ -57,6 +57,10 @@ namespace UiInternal
         case Field::PUMP_FACTOR:    setEditRange(settings.pumpMsPerMl, 10, 20000, 10);
                                     break;
 
+        case Field::TANK_THRESHOLD:
+            setEditRange(settings.waterLevelThreshold, 0, Settings::ADC_MAX, 5);
+            break;
+
         case Field::FOOD_LIMIT:     setEditRange(settings.foodBowlMaxG, 10, 2000, 10);
                                     break;
 
@@ -139,6 +143,10 @@ namespace UiInternal
 
         case Field::PUMP_FACTOR:    settings.pumpMsPerMl = state.editValue;
                                     break;
+
+        case Field::TANK_THRESHOLD:
+            settings.waterLevelThreshold = static_cast<int32_t>(state.editValue);
+            break;
 
         case Field::FOOD_LIMIT:     settings.foodBowlMaxG = state.editValue;
                                     break;

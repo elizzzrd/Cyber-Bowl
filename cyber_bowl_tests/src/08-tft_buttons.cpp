@@ -4,18 +4,18 @@
 // #include <Adafruit_ST7789.h>
 
 // // TFT-дисплей
-// constexpr uint8_t TFT_SCLK = 10;
-// constexpr uint8_t TFT_MOSI = 11;
+// constexpr uint8_t TFT_SCLK = 5;
+// constexpr uint8_t TFT_MOSI = 47;
 // constexpr uint8_t TFT_DC = 12;
 // constexpr uint8_t TFT_RST = 13;
 // constexpr uint8_t TFT_CS = 14;
 // constexpr uint8_t TFT_BL = 6;
 
 // // Кнопки
-// constexpr uint8_t BUTTON_UP = 17;
-// constexpr uint8_t BUTTON_DOWN = 18;
+// constexpr uint8_t BUTTON_UP = 18;
+// constexpr uint8_t BUTTON_DOWN = 17;
 // constexpr uint8_t BUTTON_OK = 21;
-// constexpr uint8_t BUTTON_BACK = 20;
+// constexpr uint8_t BUTTON_BACK = 2;
 
 // constexpr uint8_t MENU_ITEMS_COUNT = 4;
 

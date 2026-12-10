@@ -2,13 +2,17 @@
 #include "config_legacy.hpp"
 #include <Preferences.h>
 #include <type_traits>
+#include <array>
+#include <cstddef>
+#include <cstring>
 
 namespace
 {
     using ConfigStorage::LegacyData;
 
     constexpr uint32_t CONFIG_MAGIC = 0x4342574C;
-    constexpr uint32_t CURRENT_FORMAT_VERSION = 3;
+    constexpr uint32_t CURRENT_FORMAT_VERSION = 4;
+    constexpr uint32_t PREVIOUS_FORMAT_VERSION = 3;
     constexpr uint32_t LEGACY_FORMAT_VERSION = 1;
     constexpr const char* NVS_NAMESPACE = "cyber-bowl";
     constexpr const char* NVS_CONFIG_KEY = "config";
@@ -107,6 +111,29 @@ namespace
         return true;
     }
 
+    bool loadPreviousSettings()
+    {
+        static_assert(std::is_standard_layout<Settings::Data>::value,
+                      "Settings must have a stable layout for migration");
+        constexpr size_t previousSize = offsetof(Settings::Data, waterLevelThreshold);
+        // Version 3 ends at lastRunDay. The new ADC threshold keeps its default.
+        static_assert(previousSize == offsetof(Settings::Data, lastRunDay) +
+                                      sizeof(Settings::Data::lastRunDay));
+        using PreviousBytes = std::array<uint8_t, previousSize>;
+        StoredRecord<PreviousBytes> record{};
+        if (!readStoredRecord(record, PREVIOUS_FORMAT_VERSION))
+            return false;
+
+        auto migrated = Settings::defaults();
+        auto* destination = reinterpret_cast<uint8_t*>(&migrated);
+        std::memcpy(destination, record.data.data(), previousSize);
+        if (!Settings::valid(migrated))
+            return false;
+
+        currentSettings = migrated;
+        return true;
+    }
+
     bool loadLegacySettings()
     {
         StoredRecord<LegacyData> record{};
@@ -147,9 +174,9 @@ bool Config::begin()
         return false;
     }
 
-    // Try the current format first. Import v1 into RAM if needed.
+    // Import older formats into RAM if needed.
     // The next successful commit writes the current format.
-    settingsLoaded = loadCurrentSettings() || loadLegacySettings();
+    settingsLoaded = loadCurrentSettings() || loadPreviousSettings() || loadLegacySettings();
     return true;
 }
 

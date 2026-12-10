@@ -40,6 +40,7 @@ namespace
                d.jogSteps >= 1             && d.jogSteps <= 20000  &&
                d.forwardSteps >= 1         && d.forwardSteps <= 20000 &&
                d.reverseSteps < d.forwardSteps                     &&
+               d.waterLevelThreshold >= 0  && d.waterLevelThreshold <= Settings::ADC_MAX &&
                d.brightnessPercent >= 10   && d.brightnessPercent <= 100;
     }
 

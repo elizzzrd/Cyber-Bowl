@@ -131,7 +131,8 @@ namespace
               ",\"cameraError\":" + jsonString(Camera::error()) +
               ",\"psram\":" + ((Camera::hasPsram()) ? "true" : "false") + 
               ",\"connected\":" + (Network::connected() ? "true" : "false") +
-              ",\"ssid\":" + jsonString(config.ssid) + 
+              ",\"ssid\":" + jsonString(config.ssid) +
+              ",\"stationSsid\":" + jsonString(Network::stationName().c_str()) +
               ",\"apName\":" + jsonString(Network::apName().c_str()) +
               ",\"stationIp\":" + jsonString(Network::stationAddress().c_str()) + 
               ",\"apIp\":" + jsonString(Network::apAddress().c_str()) +

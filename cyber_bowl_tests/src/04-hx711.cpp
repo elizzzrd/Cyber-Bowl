@@ -1,11 +1,11 @@
 // #include <Arduino.h>
 // #include <HX711.h>
 
-// constexpr uint8_t HX711_DOUT_PIN = 41;
-// constexpr uint8_t HX711_SCK_PIN = 42;
+// constexpr uint8_t HX711_DOUT_PIN = 15;
+// constexpr uint8_t HX711_SCK_PIN = 16;
 
 // // Начальный калибровочный коэффициент
-// float calibration_factor = 194.0f;
+// float calibration_factor = 178.0f;
 
 // HX711 scale;
 

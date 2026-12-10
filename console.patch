@@ -1,0 +1,169 @@
+diff --git a/firmware/include/sensors.hpp b/firmware/include/sensors.hpp
+--- a/firmware/include/sensors.hpp
++++ b/firmware/include/sensors.hpp
+@@ -17,7 +17,7 @@
+     ScaleReading food;
+     ScaleReading water;
+     int tankRaw = 0;
+-    bool waterPresent = false; 
++    bool waterLevelHigh = false;
+ };
+ 
+ enum class CaptureState : uint8_t { IDLE, BUSY, DONE, FAILED };
+diff --git a/firmware/src/feeding_controller.cpp b/firmware/src/feeding_controller.cpp
+--- a/firmware/src/feeding_controller.cpp
++++ b/firmware/src/feeding_controller.cpp
+@@ -81,16 +81,6 @@
+         return true;
+     }
+ 
+-    bool checkTank()
+-    {
+-        if (!Sensors::readings().waterPresent) {
+-            fail("В баке недостаточно воды");
+-            return false;
+-        }
+-
+-        return true;
+-    }
+-
+     bool checkWater(float amount)
+     {
+         const auto& water = Sensors::readings().water;
+@@ -105,7 +95,7 @@
+             return false;
+         }
+ 
+-        return checkTank();
++        return true;
+     }
+ 
+     void beginWater(float amount)
+@@ -152,7 +142,8 @@
+             waterAfterFood = 0;
+ 
+             if (amount > 0) {
+-                if (checkWater(amount)) beginWater(amount);
++                if (checkWater(amount))
++                    beginWater(amount);
+             } else
+                 finish("Корм выдан");
+ 
+@@ -190,9 +181,6 @@
+ 
+     void updateWatering(uint32_t elapsed)
+     {
+-        if (!checkTank())
+-            return;
+-
+         const auto& water = Sensors::readings().water;
+         if (water.valid && water.grams >= Config::get().waterBowlMaxG) {
+             finish("Миска воды заполнена");
+@@ -215,9 +203,6 @@
+ 
+     void updatePumpTest(const Settings::Data& c, const SensorReadings& s, uint32_t elapsed)
+     {
+-        if (!checkTank())
+-            return;
+-
+         if (s.water.valid && s.water.grams >= c.waterBowlMaxG) {
+             fail("Тест: миска воды заполнена");
+             return;
+@@ -427,7 +412,7 @@
+     if (process.state != MachineState::IDLE)
+         return false;
+ 
+-    if (durationMs < Settings::PUMP_TEST_MIN_MS || durationMs > Settings::PUMP_TEST_MAX_MS || !checkTank())
++    if (durationMs < Settings::PUMP_TEST_MIN_MS || durationMs > Settings::PUMP_TEST_MAX_MS)
+         return false;
+ 
+     if (Sensors::readings().water.valid && Sensors::readings().water.grams >= Config::get().waterBowlMaxG) {
+diff --git a/firmware/src/sensors.cpp b/firmware/src/sensors.cpp
+--- a/firmware/src/sensors.cpp
++++ b/firmware/src/sensors.cpp
+@@ -123,7 +123,7 @@
+ 
+         // Analog water level sensor
+         data.tankRaw = analogRead(Pins::WATER_LEVEL_PIN);
+-        data.waterPresent = (data.tankRaw > Config::get().waterLevelThreshold);
++        data.waterLevelHigh = data.tankRaw >= Config::get().waterLevelThreshold;
+ 
+         // Averaging for water level calibration
+         if (isCapturingTankNow()) {
+diff --git a/firmware/src/settings.cpp b/firmware/src/settings.cpp
+--- a/firmware/src/settings.cpp
++++ b/firmware/src/settings.cpp
+@@ -40,7 +40,7 @@
+                d.jogSteps >= 1             && d.jogSteps <= 20000  &&
+                d.forwardSteps >= 1         && d.forwardSteps <= 20000 &&
+                d.reverseSteps < d.forwardSteps                     &&
+-               d.waterLevelThreshold >= 0  && d.waterLevelThreshold < Settings::ADC_MAX &&
++               d.waterLevelThreshold >= 0  && d.waterLevelThreshold <= Settings::ADC_MAX &&
+                d.brightnessPercent >= 10   && d.brightnessPercent <= 100;
+     }
+ 
+diff --git a/firmware/src/ui.cpp b/firmware/src/ui.cpp
+--- a/firmware/src/ui.cpp
++++ b/firmware/src/ui.cpp
+@@ -349,7 +349,7 @@
+                     if (state.selection == 0)
+                     {
+                         Row row;
+-                        snprintf(row.label, sizeof(row.label), "Порог пустого бака");
++                        snprintf(row.label, sizeof(row.label), "Порог высокого уровня");
+                         row.field = Field::TANK_THRESHOLD;
+                         startEdit(row);
+                     }
+diff --git a/firmware/src/ui_edit.cpp b/firmware/src/ui_edit.cpp
+--- a/firmware/src/ui_edit.cpp
++++ b/firmware/src/ui_edit.cpp
+@@ -58,7 +58,7 @@
+                                     break;
+ 
+         case Field::TANK_THRESHOLD:
+-            setEditRange(settings.waterLevelThreshold, 0, Settings::ADC_MAX - 1, 10);
++            setEditRange(settings.waterLevelThreshold, 0, Settings::ADC_MAX, 5);
+             break;
+ 
+         case Field::FOOD_LIMIT:     setEditRange(settings.foodBowlMaxG, 10, 2000, 10);
+diff --git a/firmware/src/ui_menu.cpp b/firmware/src/ui_menu.cpp
+--- a/firmware/src/ui_menu.cpp
++++ b/firmware/src/ui_menu.cpp
+@@ -160,9 +160,14 @@
+     void buildSensorSettingsRows()
+     {
+         char text[112];
+-        addMenuRow("Датчик в воде", Sensors::readings().waterPresent ? "Да" : "Нет");
+-        snprintf(text, sizeof(text), "%d", Sensors::readings().tankRaw);
+-        addMenuRow("Бак: ADC", text);
++        const auto& readings = Sensors::readings();
++        if (readings.waterLevelHigh)
++            addMenuRow("Уровень воды очень высокий", "");
++        else
++            addMenuRow("Уровень воды", "Ниже порога");
++
++        snprintf(text, sizeof(text), "%d", readings.tankRaw);
++        addMenuRow("Уровень: ADC", text);
+     }
+ 
+     void buildLimitsRows()
+diff --git a/firmware/src/ui_render.cpp b/firmware/src/ui_render.cpp
+--- a/firmware/src/ui_render.cpp
++++ b/firmware/src/ui_render.cpp
+@@ -265,13 +265,11 @@
+ 
+         paintRow(2, "HX711 вода", value);
+ 
+-        snprintf(value, sizeof(value), "%s / %d", readings.waterPresent ? "Да" : "Нет",
+-                 readings.tankRaw);
+-
+-        paintRow(3, "Бак: вода / ADC", value);
++        snprintf(value, sizeof(value), "%d", readings.tankRaw);
++        paintRow(3, "Уровень воды: ADC", value);
+ 
+         snprintf(value, sizeof(value), "%ld ADC", static_cast<long>(Config::get().waterLevelThreshold));
+-        paintRow(4, "Порог пустого бака", value, state.selection == 0);
++        paintRow(4, "Порог высокого уровня", value, state.selection == 0);
+         snprintf(value, sizeof(value), "%lu с",
+                  static_cast<unsigned long>(Settings::DIAGNOSTIC_PUMP_TEST_MS / Settings::MS_PER_SECOND));
+         paintRow(5, "Тест насоса", value, state.selection == 1);

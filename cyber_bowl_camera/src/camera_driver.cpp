@@ -157,8 +157,7 @@ void Camera::release(camera_fb_t* frame)
 {
     if (!frame) 
         return;
-    e
-    sp_camera_fb_return(frame);
+    esp_camera_fb_return(frame);
     xSemaphoreGive(mutex);
 }
 

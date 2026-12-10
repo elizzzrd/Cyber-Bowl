@@ -7,6 +7,7 @@ class Button
         explicit Button(uint8_t pin) : pin_(pin) {}
         
         void begin();
+        void setVirtualPress(bool active) { pressed_ = repeated_ = active; }
         void update(uint32_t nowMs);
         bool pressed() const    { return pressed_; }
         bool repeated() const   { return repeated_; }

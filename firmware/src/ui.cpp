@@ -193,16 +193,26 @@ namespace Ui
 {
     using namespace UiInternal;
 
+#ifdef CONSOLE_ONLY
+    namespace
+    {
+        constexpr uint32_t HOME_REFRESH_MS = 1000;
+        bool homeDisplayReady = false;
+        uint32_t lastHomeDrawMs = 0;
+    }
+#endif
+
     bool begin()
     {
+#ifndef CONSOLE_ONLY
         back.begin();
         up.begin();
         down.begin();
         ok.begin();
+#endif
         SPI.begin(Pins::TFT_SCK_PIN, -1, Pins::TFT_MOSI_PIN, Pins::TFT_CS_PIN);
         tft.init(240, 320);
         tft.setRotation(1);
-        state.displayReady = canvas.getBuffer() != nullptr;
         pinMode(Pins::TFT_BL_PIN, OUTPUT);
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
         ledcAttach(Pins::TFT_BL_PIN, 5000, 8);
@@ -210,13 +220,31 @@ namespace Ui
         ledcSetup(0, 5000, 8);
         ledcAttachPin(Pins::TFT_BL_PIN, 0);
 #endif
+        const bool panelReady = canvas.getBuffer() != nullptr;
+#ifdef CONSOLE_ONLY
+        homeDisplayReady = panelReady;
+        lastHomeDrawMs = millis();
+        if (homeDisplayReady)
+        {
+            drawHomeDisplayFrame();
+            updateHomeDisplay();
+        }
+#else
+        state.displayReady = panelReady;
+#endif
         applyDisplaySettings();
-        return state.displayReady;
+        return panelReady;
     }
+
     void applyDisplaySettings()
     {
+#ifdef CONSOLE_ONLY
+        if (!homeDisplayReady)
+            return;
+#else
         if (!state.displayReady)
             return;
+#endif
         const auto& settings = Config::get();
         tft.invertDisplay(settings.invertDisplay);
         const uint32_t duty = static_cast<uint32_t>(settings.brightnessPercent) * 255 / 100;
@@ -237,11 +265,24 @@ namespace Ui
 
     void handleButtons()
     {
+#ifdef CONSOLE_ONLY
+        back.setVirtualPress(false);
+        up.setVirtualPress(false);
+        down.setVirtualPress(false);
+        ok.setVirtualPress(false);
+#else
         const uint32_t now = millis();
         back.update(now);
         up.update(now);
         down.update(now);
         ok.update(now);
+#endif
+        readConsole();
+        if (back.pressed() || up.repeated() || down.repeated() || ok.pressed())
+        {
+            requestConsoleRefresh();
+            state.redrawRequested = true;
+        }
         if (FeedingController::busy())
         {
             if (state.currentPage != Page::PROCESS)
@@ -297,6 +338,30 @@ namespace Ui
         case Page::PUMP_VOLUME:
             handlePumpVolumeButtons();
             break;
+        case Page::DIAGNOSTICS:
+            if (back.pressed())
+                openPage(Page::MAIN);
+            else
+            {
+                if (up.pressed() || down.pressed())
+                    state.selection ^= 1;
+                if (ok.pressed())
+                {
+                    if (state.selection == 0)
+                    {
+                        Row row;
+                        snprintf(row.label, sizeof(row.label), "Порог высокого уровня");
+                        row.field = Field::TANK_THRESHOLD;
+                        startEdit(row);
+                    }
+                    else
+                    {
+                        FeedingController::startPumpTest(Settings::DIAGNOSTIC_PUMP_TEST_MS);
+                        startProcess(Page::DIAGNOSTICS);
+                    }
+                }
+            }
+            break;
         case Page::CAMERA:
             handleCameraButtons();
             break;
@@ -308,8 +373,7 @@ namespace Ui
 
     void update()
     {
-        if (!state.displayReady)
-            return;
+        flushConsole();
         updateCapture();
         if (FeedingController::busy() && state.currentPage != Page::PROCESS)
         {
@@ -323,6 +387,14 @@ namespace Ui
             state.processReturn = Page::HOME;
             openPage(Page::PROCESS);
         }
+#ifdef CONSOLE_ONLY
+        const uint32_t now = millis();
+        if (homeDisplayReady && now - lastHomeDrawMs >= HOME_REFRESH_MS)
+        {
+            lastHomeDrawMs = now;
+            updateHomeDisplay();
+        }
+#endif
         const bool pageChanged = state.currentPage != state.renderedPage;
         if (!pageChanged && !state.redrawRequested &&
             millis() - state.lastDrawMs < Settings::DISPLAY_INTERVAL_MS)
@@ -331,9 +403,12 @@ namespace Ui
         state.redrawRequested = false;
         if (pageChanged)
         {
-            drawChrome();
+            if (state.displayReady)
+                drawChrome();
             state.renderedPage = state.currentPage;
         }
+        beginConsoleFrame();
         drawPage();
+        endConsoleFrame(pageTitle(), footerText(), pageChanged);
     }
 } // namespace Ui

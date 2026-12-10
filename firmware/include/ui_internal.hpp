@@ -75,6 +75,7 @@ namespace UiInternal
         ONE_FOOD,
         ONE_WATER,
         PUMP_FACTOR,
+        TANK_THRESHOLD,
 
         FOOD_LIMIT,
         WATER_LIMIT,
@@ -221,6 +222,16 @@ namespace UiInternal
     void commitEdit();
     void beginTareCapture();
     void updateCapture();
+    void readConsole();
+    void flushConsole();
+    void requestConsoleRefresh();
+    void beginConsoleFrame();
+    void consoleRow(int slot, const char* left, const char* right, bool selected);
+    void endConsoleFrame(const char* title, const char* footer, bool pageChanged);
+    const char* pageTitle();
+    const char* footerText();
+    void drawHomeDisplayFrame();
+    void updateHomeDisplay();
     void drawChrome();
     void drawPage();
 } // namespace UiInternal

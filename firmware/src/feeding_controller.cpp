@@ -17,7 +17,6 @@ namespace
     char nextText[Settings::CONTROLLER_TEXT_CAPACITY] = "Расписание выключено";
 
     float waterAfterFood = 0;
-    float waterStartG = 0;
 
     float lastFoodProgressG = 0;
     uint32_t lastFoodProgressMs = 0;
@@ -82,31 +81,11 @@ namespace
         return true;
     }
 
-    bool checkTank()
-    {
-        if (!Sensors::readings().waterPresent) {
-            fail("В баке недостаточно воды");
-            return false;
-        }
-
-        return true;
-    }
-
     bool checkWater(float amount)
     {
-        const auto& s = Sensors::readings();
-
-        if (!s.water.valid) {
-            fail("Откалибруйте весы воды");
-            return false;
-        }
-
-        if (s.water.grams < -Settings::SCALE_ZERO_TOLERANCE_G) {
-            fail("Проверьте ноль весов воды");
-            return false;
-        }
-
-        if (std::max(0.0f, s.water.grams) + amount > Config::get().waterBowlMaxG) {
+        const auto& water = Sensors::readings().water;
+        const float waterInBowl = water.valid ? std::max(0.0f, water.grams) : 0.0f;
+        if (waterInBowl + amount > Config::get().waterBowlMaxG) {
             fail("Превышен лимит миски воды");
             return false;
         }
@@ -116,13 +95,11 @@ namespace
             return false;
         }
 
-        return checkTank();
+        return true;
     }
 
     void beginWater(float amount)
     {
-        waterStartG = Sensors::readings().water.grams;
-
         process.requestedWaterMl = amount;
         process.durationMs = static_cast<uint32_t>(std::ceil(amount * Config::get().pumpMsPerMl));
         process.startedMs = millis();
@@ -165,7 +142,8 @@ namespace
             waterAfterFood = 0;
 
             if (amount > 0) {
-                if (checkWater(amount)) beginWater(amount);
+                if (checkWater(amount))
+                    beginWater(amount);
             } else
                 finish("Корм выдан");
 
@@ -183,7 +161,7 @@ namespace
             lastFoodProgressMs = now;
         }
         if (now - lastFoodProgressMs >= Settings::FOOD_NO_PROGRESS_MS) {
-            fail("Корм не поступает: проверьте бункер и шнек");
+            fail("Нет прибавки веса: бункер пуст или шнек заел");
             return;
         }
 
@@ -201,34 +179,16 @@ namespace
         }
     }
 
-    void updateWatering(const Settings::Data& c, const SensorReadings& s, uint32_t elapsed)
+    void updateWatering(uint32_t elapsed)
     {
-        if (!s.water.valid) {
-            fail("Потеряны показания весов воды");
-            return;
-        }
-
-        if (!checkTank())
-            return;
-
-        if (s.water.grams >= c.waterBowlMaxG) {
+        const auto& water = Sensors::readings().water;
+        if (water.valid && water.grams >= Config::get().waterBowlMaxG) {
             finish("Миска воды заполнена");
             return;
         }
 
-        if (s.water.grams - waterStartG >= process.requestedWaterMl) {
-            finish("Вода выдана");
-            return;
-        }
-
-        // Time is a safety limit. Insufficient measured water is reported as a fault.
-        if (elapsed >= process.durationMs || elapsed >= c.waterTimeoutMs) {
-            const float delivered = s.water.grams - waterStartG;
-            if (delivered >= process.requestedWaterMl * Settings::WATER_DELIVERY_MIN_FRACTION)
-                finish("Вода выдана");
-            else
-                fail("Мало воды: проверьте насос");
-        }
+        if (elapsed >= process.durationMs)
+            finish("Подача воды по времени завершена");
     }
 
     void updateAugerTest()
@@ -243,9 +203,6 @@ namespace
 
     void updatePumpTest(const Settings::Data& c, const SensorReadings& s, uint32_t elapsed)
     {
-        if (!checkTank())
-            return;
-
         if (s.water.valid && s.water.grams >= c.waterBowlMaxG) {
             fail("Тест: миска воды заполнена");
             return;
@@ -455,7 +412,7 @@ bool FeedingController::startPumpTest(uint32_t durationMs)
     if (process.state != MachineState::IDLE)
         return false;
 
-    if (durationMs < Settings::PUMP_TEST_MIN_MS || durationMs > Settings::PUMP_TEST_MAX_MS || !checkTank())
+    if (durationMs < Settings::PUMP_TEST_MIN_MS || durationMs > Settings::PUMP_TEST_MAX_MS)
         return false;
 
     if (Sensors::readings().water.valid && Sensors::readings().water.grams >= Config::get().waterBowlMaxG) {
@@ -496,7 +453,7 @@ void FeedingController::update()
         updateFeeding(config, readings, elapsed);
         break;
     case MachineState::WATERING:
-        updateWatering(config, readings, elapsed);
+        updateWatering(elapsed);
         break;
     case MachineState::AUGER_TEST:
         updateAugerTest();

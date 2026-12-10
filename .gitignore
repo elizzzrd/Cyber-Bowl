@@ -14,3 +14,4 @@ firmware/test/native
 *.ppm
 .pio
 .vscode
+/cyber_bowl_camera/include/wifi_backup.local.hpp

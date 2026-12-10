@@ -82,7 +82,7 @@ namespace UiInternal
             { return "OK / BACK: закрыть"; }
 
         if (state.currentPage == Page::DIAGNOSTICS)
-            { return "BACK: меню"; }
+            { return "UP/DN:выбор  OK:вход  BACK:назад"; }
 
         if (state.currentPage == Page::CAMERA)
             { return "UP/DN:страница  BACK:меню"; }
@@ -120,6 +120,9 @@ namespace UiInternal
         if (slot < 0 || slot >= VISIBLE_ROWS)
             return;
         
+        consoleRow(slot, left, right, selected);
+        if (!state.displayReady)
+            return;
         char key[256];
         snprintf(key, sizeof(key), "%u/%u/%u/%s|%s", selected, color, scale, left, right);
         
@@ -213,7 +216,8 @@ namespace UiInternal
             right[0] = '\0';
         }
         
-        if (strcmp(state.rowCache[0], left) != 0)
+        consoleRow(0, left, "", false);
+        if (state.displayReady && strcmp(state.rowCache[0], left) != 0)
         {
             snprintf(state.rowCache[0], sizeof(state.rowCache[0]), "%s", left);
             const uint8_t scale = Clock::valid() ? 4 : 1;
@@ -226,7 +230,7 @@ namespace UiInternal
         paintRow(2, right, "", false, TEXT, 2);
         
         if (readings.food.valid)
-            snprintf(right, sizeof(right), "%.1f г", readings.food.grams);
+            snprintf(right, sizeof(right), "%.0f г", readings.food.displayGrams);
         else
             snprintf(right, sizeof(right), "%s",
                      readings.food.connected ? "Калибровка" : "Нет данных");
@@ -234,7 +238,7 @@ namespace UiInternal
         paintRow(3, "Миска корма", right);
         
         if (readings.water.valid)
-            snprintf(right, sizeof(right), "%.1f г", readings.water.grams);
+            snprintf(right, sizeof(right), "%.0f г", readings.water.displayGrams);
         else
             snprintf(right, sizeof(right), "%s",
                      readings.water.connected ? "Калибровка" : "Нет данных");
@@ -254,18 +258,21 @@ namespace UiInternal
         snprintf(value, sizeof(value), "%s %ld", readings.food.connected ? "OK" : "Нет",
                  static_cast<long>(readings.food.raw));
         
+        paintRow(1, "HX711 корм", value);
+
         snprintf(value, sizeof(value), "%s %ld", readings.water.connected ? "OK" : "Нет",
                  static_cast<long>(readings.water.raw));
 
         paintRow(2, "HX711 вода", value);
 
-        snprintf(value, sizeof(value), "%s / %d", readings.waterPresent ? "Да" : "Нет",
-                 readings.tankRaw);
+        snprintf(value, sizeof(value), "%d", readings.tankRaw);
+        paintRow(3, "Уровень воды: ADC", value);
 
-        paintRow(3, "Бак: вода / ADC", value);
-
-        paintRow(4, "Память настроек", Config::storageReady() ? "Доступна" : "Ошибка");
-        paintRow(5, "ИК-датчик", "Отключён");
+        snprintf(value, sizeof(value), "%ld ADC", static_cast<long>(Config::get().waterLevelThreshold));
+        paintRow(4, "Порог высокого уровня", value, state.selection == 0);
+        snprintf(value, sizeof(value), "%lu с",
+                 static_cast<unsigned long>(Settings::DIAGNOSTIC_PUMP_TEST_MS / Settings::MS_PER_SECOND));
+        paintRow(5, "Тест насоса", value, state.selection == 1);
     }
 
     void drawProcess()
@@ -296,7 +303,7 @@ namespace UiInternal
         
         if (processInfo.state == MachineState::FEEDING)
         {
-            snprintf(text, sizeof(text), "%.1f / %.1f г", readings.food.grams,
+            snprintf(text, sizeof(text), "%.0f / %.0f г", readings.food.displayGrams,
                      processInfo.foodTargetG);
             paintRow(2, "Вес / цель", text);
             snprintf(text, sizeof(text), "%lu",
@@ -307,8 +314,7 @@ namespace UiInternal
         {
             snprintf(text, sizeof(text), "%.0f мл", processInfo.requestedWaterMl);
             paintRow(2, "Порция воды", text);
-            snprintf(text, sizeof(text), "%.1f г", readings.water.grams);
-            paintRow(3, "Вес миски", text);
+            paintRow(3, "Дозирование", "По времени");
         }
         else if (processInfo.state == MachineState::AUGER_TEST)
         {
@@ -343,7 +349,7 @@ namespace UiInternal
         if (state.selection >= state.firstVisible + VISIBLE_ROWS)
             state.firstVisible = state.selection - VISIBLE_ROWS + 1;
         
-        if (state.rowCount > VISIBLE_ROWS &&
+        if (state.displayReady && state.rowCount > VISIBLE_ROWS &&
             (state.scrollbarFirst != state.firstVisible || state.scrollbarCount != state.rowCount))
         {
             const int height = ROW_HEIGHT * VISIBLE_ROWS;
@@ -455,6 +461,20 @@ namespace UiInternal
                  static_cast<unsigned long>(state.pumpSeconds));
         paintRow(2, value);
         paragraph("UP / DOWN: объём с шагом 0.5 мл.\nOK: сохранить расход\nBACK: отменить", 3);
+    }
+
+    void drawHomeDisplayFrame()
+    {
+        tft.fillScreen(BACKGROUND);
+        tft.fillRect(0, 0, 320, 28, PANEL);
+        UiFont::draw(tft, 10, 5, "КИБЕР-МИСКА", TEXT, 1, 298);
+    }
+
+    void updateHomeDisplay()
+    {
+        state.displayReady = true;
+        drawHome();
+        state.displayReady = false;
     }
 
     void drawPage()

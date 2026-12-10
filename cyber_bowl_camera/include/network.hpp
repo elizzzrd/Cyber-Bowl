@@ -9,6 +9,7 @@ namespace Network
     void reconnectSoon();
     String apName();
     String apAddress();
+    String stationName();
     String stationAddress();
     bool connected();
     int signalDbm();

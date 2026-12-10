@@ -149,7 +149,7 @@ namespace UiInternal
         snprintf(text, sizeof(text), "%.2f", calibration.factor);
         addMenuRow("Коэффициент", text);
         if (value.valid)
-            snprintf(text, sizeof(text), "%.1f г", value.grams);
+            snprintf(text, sizeof(text), "%.0f г", value.displayGrams);
         else
             snprintf(text, sizeof(text), "%s", value.connected ? "Нужна калибровка" : "Нет данных");
         addMenuRow("Показание", text);
@@ -160,9 +160,14 @@ namespace UiInternal
     void buildSensorSettingsRows()
     {
         char text[112];
-        addMenuRow("Датчик в воде", Sensors::readings().waterPresent ? "Да" : "Нет");
-        snprintf(text, sizeof(text), "%d", Sensors::readings().tankRaw);
-        addMenuRow("Бак: ADC", text);
+        const auto& readings = Sensors::readings();
+        if (readings.waterLevelHigh)
+            addMenuRow("Уровень воды очень высокий", "");
+        else
+            addMenuRow("Уровень воды", "Ниже порога");
+
+        snprintf(text, sizeof(text), "%d", readings.tankRaw);
+        addMenuRow("Уровень: ADC", text);
     }
 
     void buildLimitsRows()

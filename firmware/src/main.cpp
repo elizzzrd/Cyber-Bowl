@@ -14,7 +14,7 @@ namespace
 
     void printStartupStatus(bool motorReady, bool uiReady)
     {
-        Serial.printf("Cyber Bowl: motor timer=%s, UI buffer=%s, saved settings=%s\n",
+        Serial.printf("Cyber Bowl: motor timer=%s, UI=%s, saved settings=%s\n",
                       motorReady ? "OK" : "ERROR", uiReady ? "OK" : "ERROR",
                       Config::loadedSavedSettings() ? "YES" : "DEFAULTS");
     }
@@ -26,14 +26,34 @@ void setup()
     Pump::begin();
     const bool motorReady = auger.begin();
 
-    Serial.begin(SERIAL_BAUD_RATE);
-    Config::begin();
-    Sensors::begin();
-    Clock::begin();
-    FeedingController::begin();
+    // Serial.begin(SERIAL_BAUD_RATE);
+    // Config::begin();
+    // Sensors::begin();
+    // Clock::begin();
+    // FeedingController::begin();
 
-    const bool uiReady = Ui::begin();
-    printStartupStatus(motorReady, uiReady);
+    // const bool uiReady = Ui::begin();
+    // printStartupStatus(motorReady, uiReady);
+
+    Serial.begin(SERIAL_BAUD_RATE);
+
+log_e("BOOT: Config");
+Config::begin();
+
+log_e("BOOT: Sensors");
+Sensors::begin();
+
+log_e("BOOT: Clock");
+Clock::begin();
+
+log_e("BOOT: FeedingController");
+FeedingController::begin();
+
+log_e("BOOT: UI");
+const bool uiReady = Ui::begin();
+
+log_e("BOOT: setup finished");
+printStartupStatus(motorReady, uiReady);
 }
 
 void loop()

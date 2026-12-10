@@ -10,13 +10,14 @@ struct ScaleReading
     uint32_t sampledMs = 0;
     bool connected = false;
     bool valid = false;
+    float displayGrams = 0;
 };
 
 struct SensorReadings {
     ScaleReading food;
     ScaleReading water;
     int tankRaw = 0;
-    bool waterPresent = false; 
+    bool waterLevelHigh = false;
 };
 
 enum class CaptureState : uint8_t { IDLE, BUSY, DONE, FAILED };

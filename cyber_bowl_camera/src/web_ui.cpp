@@ -629,7 +629,7 @@ const char CAMERA_PAGE[] PROGMEM = R"HTML(
 
                     $('badge').textContent = s.camera ? 'Камера работает' : 'Ошибка камеры';
                     $('cameraStatus').textContent = s.camera ? 'Готова' : s.cameraError;
-                    $('networkStatus').textContent = s.connected ? s.ssid : 'Роутер не подключён';
+                    $('networkStatus').textContent = s.connected ? (s.stationSsid || s.ssid) : 'Wi-Fi не подключён';
                     $('stationIp').textContent = s.stationIp || 'Нет подключения';
                     $('apName').textContent = s.apName;
                     $('rssi').textContent = s.connected ? s.rssi + ' дБм' : '—';
@@ -643,7 +643,7 @@ const char CAMERA_PAGE[] PROGMEM = R"HTML(
 
                     const hint = $('addressHint');
                     hint.replaceChildren();
-                    hint.append('Адрес в домашней сети: ');
+                    hint.append('Адрес в подключённой сети: ');
                     if (s.stationIp) {
                         link(hint, 'http://' + s.stationIp + '/', 'http://' + s.stationIp + '/');
                     } else {

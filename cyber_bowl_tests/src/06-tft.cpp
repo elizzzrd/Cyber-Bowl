@@ -3,8 +3,8 @@
 // #include <Adafruit_GFX.h>
 // #include <Adafruit_ST7789.h>
 
-// constexpr uint8_t TFT_SCLK = 10;
-// constexpr uint8_t TFT_MOSI = 11;
+// constexpr uint8_t TFT_SCLK = 5;
+// constexpr uint8_t TFT_MOSI = 47;
 // constexpr uint8_t TFT_DC = 12;
 // constexpr uint8_t TFT_RST = 13;
 // constexpr uint8_t TFT_CS = 14;

@@ -1,6 +1,6 @@
 // #include <Arduino.h>
 
-// constexpr uint8_t PUMP_PIN = 4;
+// constexpr uint8_t PUMP_PIN = 7;
 
 // // PWM для XY-MOS
 // constexpr uint8_t PWM_CHANNEL = 0;
@@ -56,7 +56,7 @@
 
 // // назад // вверх // вниз // ОКя
 
-// constexpr float PUMP_MS_PER_ML = 952.0f;
+// constexpr float PUMP_MS_PER_ML = 880.0f;
 
 // void dispenseWater(float milliliters)
 // {

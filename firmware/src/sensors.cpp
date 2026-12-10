@@ -22,6 +22,11 @@ namespace
     bool foodEverSampled = false;
     bool waterEverSampled = false;
 
+    // Filter only the weight shown in the UI.
+    constexpr float DISPLAY_SAMPLE_WEIGHT = 0.25f;
+    float foodDisplayRaw = 0;
+    float waterDisplayRaw = 0;
+
     CaptureState captureStatus = CaptureState::IDLE;
     ScaleId captureTarget = ScaleId::FOOD;
     bool isCapturingTank = false;
@@ -75,18 +80,25 @@ namespace
         return captureStatus == CaptureState::BUSY && isCapturingTank;
     }
 
-    void recalculateScale(ScaleId id, ScaleReading& value, const Settings::ScaleCalibration& c)
+    void recalculateScale(ScaleId id, ScaleReading& value, float displayRaw,
+                          const Settings::ScaleCalibration& c)
     {
         const float factor = getFactor(id, c);
         value.grams = static_cast<float>(static_cast<int64_t>(value.raw) - c.offset) / factor;
+        value.displayGrams = (displayRaw - c.offset) / factor;
         value.valid = value.connected && c.calibrated && c.tared && std::isfinite(value.grams);
     }
 
-    void pollScale(HX711& hx, ScaleReading& value, bool& everSampled, ScaleId id, uint32_t now)
+    void pollScale(HX711& hx, ScaleReading& value, float& displayRaw, bool& everSampled,
+                   ScaleId id, uint32_t now)
     {
         if (hx.is_ready()) {
             const int32_t raw = hx.read();
             if (isRawValid(raw)) {
+                if (isSensorConnected(value, now, everSampled))
+                    displayRaw += DISPLAY_SAMPLE_WEIGHT * (raw - displayRaw);
+                else
+                    displayRaw = raw;
                 value.raw = raw;
                 value.sampledMs = now;
                 everSampled = true;
@@ -99,7 +111,7 @@ namespace
 
         value.connected = isSensorConnected(value, now, everSampled);
         const auto& c = (id == ScaleId::FOOD) ? Config::get().foodScale : Config::get().waterScale;
-        recalculateScale(id, value, c);
+        recalculateScale(id, value, displayRaw, c);
     }
 
     void pollSlowSensors(uint32_t now)
@@ -111,7 +123,7 @@ namespace
 
         // Analog water level sensor
         data.tankRaw = analogRead(Pins::WATER_LEVEL_PIN);
-        data.waterPresent = (data.tankRaw > Settings::WATER_LEVEL_THRESHOLD);
+        data.waterLevelHigh = data.tankRaw >= Config::get().waterLevelThreshold;
 
         // Averaging for water level calibration
         if (isCapturingTankNow()) {
@@ -155,8 +167,8 @@ void Sensors::update()
 {
     const uint32_t now = millis();
 
-    pollScale(food, data.food, foodEverSampled, ScaleId::FOOD, now);
-    pollScale(water, data.water, waterEverSampled, ScaleId::WATER, now);
+    pollScale(food, data.food, foodDisplayRaw, foodEverSampled, ScaleId::FOOD, now);
+    pollScale(water, data.water, waterDisplayRaw, waterEverSampled, ScaleId::WATER, now);
 
     if (captureStatus == CaptureState::BUSY && now - captureStartedMs > Settings::CAPTURE_TIMEOUT_MS) {
         captureStatus = CaptureState::FAILED;
@@ -192,6 +204,6 @@ void Sensors::applySettings()
 {
     const auto& c = Config::get();
     
-    recalculateScale(ScaleId::FOOD, data.food, c.foodScale);
-    recalculateScale(ScaleId::WATER, data.water, c.waterScale);
+    recalculateScale(ScaleId::FOOD, data.food, foodDisplayRaw, c.foodScale);
+    recalculateScale(ScaleId::WATER, data.water, waterDisplayRaw, c.waterScale);
 }
